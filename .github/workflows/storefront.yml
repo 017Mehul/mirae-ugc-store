@@ -2,7 +2,7 @@ name: Storefront Checks
 
 on:
   push:
-    branches: ["main"]
+    branches: ["main", "portfolio-upgrades/**"]
   pull_request:
     branches: ["main"]
 
@@ -33,3 +33,25 @@ jobs:
           node --check scripts/smoke-test.js
       - name: Run storefront smoke test
         run: node scripts/smoke-test.js
+      - name: Run checkout route tests
+        run: node --test tests/checkout.test.js
+  atomic-checkout:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: checkout_ci
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test retries and competing PostgreSQL buyers
+        env:
+          DATABASE_URL: postgresql://postgres:checkout_ci@localhost:5432/postgres
+        run: bash tests/checkout-concurrency.sh

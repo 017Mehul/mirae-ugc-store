@@ -1,134 +1,87 @@
-const { getSupabaseAdmin, requiresMfaAal2 } = require("./_lib/supabase");
+const { createHash } = require("node:crypto");
 const { enforceOrigin, enforceRateLimit, requireCsrf } = require("./_lib/security");
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-module.exports = async function handler(req, res) {
-  if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
-  if (!enforceOrigin(req, res)) return;
-  if (!enforceRateLimit(req, res, "api/checkout.js", 20, 10 * 60_000)) return;
-  if (!requireCsrf(req, res)) return;
+function normalizeCart(raw) {
+  if (!Array.isArray(raw) || raw.length < 1 || raw.length > 50) return null;
+  const found = new Map();
+  for (const line of raw) {
+    if (!line || typeof line.product_id !== "string" || !uuid.test(line.product_id) ||
+        typeof line.size !== "string" || !line.size.trim() || line.size.length > 40 ||
+        !Number.isInteger(line.quantity) || line.quantity < 1 || line.quantity > 20) return null;
+    const product_id = line.product_id.toLowerCase(), size = line.size.trim();
+    const key = JSON.stringify([product_id, size]);
+    const quantity = (found.get(key)?.quantity || 0) + line.quantity;
+    if (quantity > 20) return null;
+    found.set(key, { product_id, size, quantity });
+  }
+  return [...found.keys()].sort().map(key => found.get(key));
+}
 
-  const items = Array.isArray(req.body?.items) ? req.body.items : [];
-  if (!items.length) return res.status(400).json({ error: "Your bag is empty." });
-
-  try {
-    const db = getSupabaseAdmin();
-    const token = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
-    let userId = null;
-    let customerEmail = req.body?.customer_email || null;
-
-    if (token) {
-      const auth = await db.auth.getUser(token);
-      if (auth.data?.user) {
+function makeHandler({
+  protections = { enforceOrigin, enforceRateLimit, requireCsrf },
+  getDb = () => require("./_lib/supabase").getSupabaseAdmin(),
+  mfaRequired = (...args) => require("./_lib/supabase").requiresMfaAal2(...args)
+} = {}) {
+  return async function handler(req, res) {
+    if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
+    if (!protections.enforceOrigin(req, res)) return;
+    if (!protections.enforceRateLimit(req, res, "api/checkout.js", 20, 10 * 60_000)) return;
+    if (!protections.requireCsrf(req, res)) return;
+    const items = normalizeCart(req.body?.items);
+    if (!items) return res.status(400).json({ error: "Invalid or empty bag." });
+    const key = req.body?.checkout_key;
+    if (typeof key !== "string" || !uuid.test(key)) {
+      return res.status(400).json({ error: "A valid checkout key is required. Reopen checkout to try again." });
+    }
+    const input = req.body?.shipping_address;
+    const shipping = Object.fromEntries(Object.entries({name:100, phone:10, address:350, city:100, state:100, pincode:6})
+      .map(([field, max]) => [field, typeof input?.[field] === "string" && input[field].length <= max ? input[field].trim() : ""]));
+    if (Object.values(shipping).some(value => !value)) return res.status(400).json({ error: "Complete shipping details are required." });
+    if (!/^\d{10}$/.test(shipping.phone) || !/^\d{6}$/.test(shipping.pincode)) {
+      return res.status(400).json({ error: "Enter a valid phone number and PIN code." });
+    }
+    try {
+      const db = getDb();
+      const token = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+      let userId = null, email = req.body?.customer_email;
+      if (token) {
+        const auth = await db.auth.getUser(token);
+        if (!auth.data?.user) return res.status(401).json({ error: "Sign in again to finish checkout." });
         userId = auth.data.user.id;
-        customerEmail = auth.data.user.email || customerEmail;
-        if (await requiresMfaAal2(db, userId, token)) {
+        email = auth.data.user.email || email;
+        if (await mfaRequired(db, userId, token)) {
           return res.status(403).json({ error: "Complete two-factor authentication before checkout." });
         }
       }
+      email = typeof email === "string" ? email.trim().toLowerCase() : "";
+      if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return res.status(400).json({ error: "A valid email address is required." });
+      }
+      const fingerprint = createHash("sha256").update(JSON.stringify({userId,email,shipping,items})).digest("hex");
+      const { data, error } = await db.rpc("place_demo_order", {
+        p_checkout_key: key, p_request_fingerprint: fingerprint, p_user_id: userId,
+        p_customer_email: email, p_shipping: shipping, p_items: items
+      });
+      if (error) {
+        if (error.code === "P0001" && error.message === "checkout_key_conflict") {
+          return res.status(409).json({ error: "This checkout key belongs to a different order. Reopen checkout." });
+        }
+        if (error.code === "P0001" && error.message === "out_of_stock") {
+          return res.status(409).json({ error: "One or more items went out of stock. Please refresh your bag and try again." });
+        }
+        throw error;
+      }
+      if (!data?.order_id || !Number.isInteger(data?.amount)) throw new Error("Invalid checkout result");
+      return res.status(200).json({
+        orderId: data.order_id, localOrderId: data.order_id, amount: data.amount, currency: "INR", demo: true
+      });
+    } catch {
+      return res.status(503).json({ error: "Checkout service is temporarily unavailable. Retry with the same details." });
     }
+  };
+}
 
-    customerEmail = String(customerEmail || "").trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail)) {
-      return res.status(400).json({ error: "A valid email address is required." });
-    }
-
-    const shipping = req.body?.shipping_address;
-    if (!shipping || !shipping.name || !shipping.phone || !shipping.address || !shipping.city || !shipping.state || !shipping.pincode) {
-      return res.status(400).json({ error: "Complete shipping details are required." });
-    }
-    if (!/^\d{10}$/.test(String(shipping.phone)) || !/^\d{6}$/.test(String(shipping.pincode))) {
-      return res.status(400).json({ error: "Enter a valid phone number and PIN code." });
-    }
-
-    const ids = [...new Set(items.map(x => x.product_id).filter(Boolean))];
-    const { data: products, error } = await db.from("products")
-      .select("id,name,price_inr,active")
-      .in("id", ids)
-      .eq("active", true);
-    if (error) throw error;
-
-    const byId = new Map((products || []).map(p => [p.id, p]));
-    const { data: variants, error: variantError } = await db.from("product_variants")
-      .select("product_id,size,stock")
-      .in("product_id", ids);
-    if (variantError) throw variantError;
-
-    const variantMap = new Map((variants || []).map(v => [`${v.product_id}:${v.size}`, v]));
-    const normalized = items.map(x => {
-      const p = byId.get(x.product_id);
-      const qty = Number(x.quantity);
-      const size = String(x.size || "");
-      if (!p || !Number.isInteger(qty) || qty < 1 || qty > 20) throw new Error("Invalid cart item.");
-      const variant = variantMap.get(`${p.id}:${size}`);
-      if (!variant || variant.stock < qty) throw new Error(`${p.name} is unavailable in size ${size || "selected"}.`);
-      return { product_id: p.id, name: p.name, size, quantity: qty, unit_price_inr: Number(p.price_inr) };
-    });
-
-    const amount = normalized.reduce((sum, x) => sum + x.unit_price_inr * x.quantity, 0);
-    if (amount <= 0) throw new Error("Invalid order amount.");
-
-    const { data: dbOrder, error: orderError } = await db.from("orders").insert({
-      user_id: userId,
-      customer_email: customerEmail,
-      customer_name: String(shipping.name).trim(),
-      phone: String(shipping.phone).trim(),
-      shipping_address: String(shipping.address).trim(),
-      city: String(shipping.city).trim(),
-      state: String(shipping.state).trim(),
-      pincode: String(shipping.pincode).trim(),
-      status: "pending",
-      payment_provider: "demo",
-      total_inr: amount,
-      inventory_reserved: false,
-      reservation_expires_at: new Date(Date.now() + 20 * 60 * 1000).toISOString()
-    }).select("id").single();
-    if (orderError) throw orderError;
-
-    const { error: itemsError } = await db.from("order_items").insert(normalized.map(x => ({
-      order_id: dbOrder.id,
-      product_id: x.product_id,
-      size: x.size,
-      quantity: x.quantity,
-      unit_price_inr: x.unit_price_inr
-    })));
-
-    if (itemsError) {
-      await db.from("orders").delete().eq("id", dbOrder.id);
-      throw itemsError;
-    }
-
-    const { error: reserveError } = await db.rpc("reserve_order_inventory", { p_order_id: dbOrder.id });
-    if (reserveError) {
-      await db.from("orders").delete().eq("id", dbOrder.id);
-      throw new Error("One or more items went out of stock. Please refresh your bag and try again.");
-    }
-
-    const { error: paidError } = await db.from("orders").update({
-      status: "paid",
-      payment_provider: "demo"
-    }).eq("id", dbOrder.id);
-
-    if (paidError) {
-      await db.rpc("release_order_inventory", { p_order_id: dbOrder.id });
-      await db.from("orders").update({ status: "failed", inventory_reserved: false }).eq("id", dbOrder.id);
-      throw paidError;
-    }
-
-    return res.status(200).json({
-      orderId: dbOrder.id,
-      localOrderId: dbOrder.id,
-      amount,
-      currency: "INR",
-      demo: true
-    });
-  } catch (error) {
-    const message = String(error?.message || "");
-    const clientSafe =
-      /^(Your bag is empty|Invalid cart item|Invalid order amount|Complete shipping details|Enter a valid phone|One or more items went out of stock|A valid email address)/.test(message) ||
-      / is unavailable in size /.test(message);
-
-    return res.status(clientSafe ? 400 : 503).json({
-      error: clientSafe ? message : "Checkout service is temporarily unavailable."
-    });
-  }
-};
+module.exports = makeHandler();
+module.exports.makeHandler = makeHandler;
+module.exports.normalizeCart = normalizeCart;
