@@ -6,7 +6,7 @@ A portfolio-grade fashion storefront for **MIRAE**, built with vanilla HTML/CSS/
 
 **https://mirae.themglabs.com**
 
-This is a portfolio/demo commerce experience. **No real payment is charged.** Checkout creates a demo order and reserves inventory server-side.
+This is a portfolio/demo commerce experience. **No payments or real shipping.** Demo checkout is off unless the dedicated environment is configured; see the [safe public demo runbook](docs/production-demo.md).
 
 ## 🖥️ Storefront preview
 

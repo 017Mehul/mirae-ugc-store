@@ -1,16 +1,17 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const { makeHandler } = require("../api/checkout");
+const { isDemoCheckoutEnabled } = require("../api/_lib/checkout-mode");
 
 const item = { product_id: "070906bc-ee17-4c73-94f6-ff7b30927616", size: "M", quantity: 1 };
 const body = {
-  items: [item], checkout_key: "0dd3ef14-ed25-431b-b5ba-7c770955763a", customer_email: "demo@example.com",
-  shipping_address: { name: "Demo User", phone: "9999999999", address: "Example Street", city: "Jaipur", state: "Rajasthan", pincode: "302001" }
+  items: [item], checkout_key: "0dd3ef14-ed25-431b-b5ba-7c770955763a"
 };
-function response() { return { code: 0, status(code) { this.code = code; return this; }, json(payload) { this.payload = payload; return this; } }; }
-function setup({returns, user, mustMfa}={}) {
+function response() { return { code: 0, setHeader(){}, status(code) { this.code = code; return this; }, json(payload) { this.payload = payload; return this; } }; }
+function setup({returns, user, mustMfa, enabled=true}={}) {
   const calls=[];
   const handler=makeHandler({
+    enabled:()=>enabled,
     protections:{ enforceOrigin:()=>true,enforceRateLimit:()=>true,requireCsrf:()=>true },
     mfaRequired:async()=>mustMfa,
     getDb:()=>({
@@ -49,4 +50,23 @@ test("accepts only known editorial attribution tags",async()=>{
   assert.equal(r.code,200);assert.equal(s.calls[0][1].p_items[0].story_key,"linen-layers");
   assert.equal((await s.submit({...body,items:[{...item,story_key:"unknown"}]})).code,400);
   assert.equal(s.calls.length,1);
+});
+test("fail-closed target guard pins Supabase demo project and blocks preview by default",()=>{
+  const ref="abcdefghijklmnopqrst";
+  const env={MIRAE_CHECKOUT_MODE:"demo",MIRAE_DEMO_SUPABASE_REF:ref,SUPABASE_URL:`https://${ref}.supabase.co/`};
+  assert.equal(isDemoCheckoutEnabled({}),false);
+  assert.equal(isDemoCheckoutEnabled(env),true);
+  assert.equal(isDemoCheckoutEnabled({...env,VERCEL_ENV:"preview"}),false);
+  assert.equal(isDemoCheckoutEnabled({...env,VERCEL_ENV:"preview",MIRAE_ALLOW_PREVIEW_CHECKOUT:"true"}),true);
+  assert.equal(isDemoCheckoutEnabled({...env,SUPABASE_URL:`https://${ref}.supabase.co.example.invalid`}),false);
+  assert.equal(isDemoCheckoutEnabled({...env,MIRAE_CHECKOUT_MODE:"live"}),false);
+});
+test("disabled checkout never calls the database and demo orders receive fixed non-PII", async()=>{
+  const disabled=setup({enabled:false});assert.equal((await disabled.submit()).code,503);assert.equal(disabled.calls.length,0);
+  const demo=setup({user:{id:"u1",email:"private@example.net"}});
+  assert.equal((await demo.submit(body,{authorization:"Bearer valid"})).code,200);
+  assert.equal(demo.calls[0][1].p_customer_email,"guest@example.invalid");
+  assert.equal(demo.calls[0][1].p_user_id,"u1");
+  assert.equal((await demo.submit({...body,shipping_address:{name:"Do not persist"}})).code,400);
+  assert.equal(demo.calls.length,1);
 });

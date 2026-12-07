@@ -1,4 +1,7 @@
 const { createHash } = require("node:crypto");
+const { isDemoCheckoutEnabled } = require("./_lib/checkout-mode");
+const demoShipping = Object.freeze({name:"Demo order",phone:"0000000000",address:"Demo only — not shipped",city:"Demo",state:"Demo",pincode:"000000"});
+const demoEmail = "guest@example.invalid";
 const { enforceOrigin, enforceRateLimit, requireCsrf } = require("./_lib/security");
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -24,49 +27,44 @@ function normalizeCart(raw) {
 }
 
 function makeHandler({
+  enabled = isDemoCheckoutEnabled,
   protections = { enforceOrigin, enforceRateLimit, requireCsrf },
   getDb = () => require("./_lib/supabase").getSupabaseAdmin(),
   mfaRequired = (...args) => require("./_lib/supabase").requiresMfaAal2(...args)
 } = {}) {
   return async function handler(req, res) {
+    res.setHeader("Cache-Control", "no-store");
     if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
     if (!protections.enforceOrigin(req, res)) return;
+    if (!enabled()) return res.status(503).json({ error: "Demo checkout is disabled." });
     if (!protections.enforceRateLimit(req, res, "api/checkout.js", 20, 10 * 60_000)) return;
     if (!protections.requireCsrf(req, res)) return;
-    const items = normalizeCart(req.body?.items);
+    if (!req.body || typeof req.body !== "object" || Array.isArray(req.body) ||
+        Object.keys(req.body).some(key => key !== "items" && key !== "checkout_key")) {
+      return res.status(400).json({ error: "Demo checkout accepts cart items only. Do not submit payment or shipping details." });
+    }
+    const items = normalizeCart(req.body.items);
     if (!items) return res.status(400).json({ error: "Invalid or empty bag." });
     const key = req.body?.checkout_key;
     if (typeof key !== "string" || !uuid.test(key)) {
       return res.status(400).json({ error: "A valid checkout key is required. Reopen checkout to try again." });
     }
-    const input = req.body?.shipping_address;
-    const shipping = Object.fromEntries(Object.entries({name:100, phone:10, address:350, city:100, state:100, pincode:6})
-      .map(([field, max]) => [field, typeof input?.[field] === "string" && input[field].length <= max ? input[field].trim() : ""]));
-    if (Object.values(shipping).some(value => !value)) return res.status(400).json({ error: "Complete shipping details are required." });
-    if (!/^\d{10}$/.test(shipping.phone) || !/^\d{6}$/.test(shipping.pincode)) {
-      return res.status(400).json({ error: "Enter a valid phone number and PIN code." });
-    }
     try {
       const db = getDb();
       const token = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
-      let userId = null, email = req.body?.customer_email;
+      let userId = null;
       if (token) {
         const auth = await db.auth.getUser(token);
         if (!auth.data?.user) return res.status(401).json({ error: "Sign in again to finish checkout." });
         userId = auth.data.user.id;
-        email = auth.data.user.email || email;
         if (await mfaRequired(db, userId, token)) {
           return res.status(403).json({ error: "Complete two-factor authentication before checkout." });
         }
       }
-      email = typeof email === "string" ? email.trim().toLowerCase() : "";
-      if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-        return res.status(400).json({ error: "A valid email address is required." });
-      }
-      const fingerprint = createHash("sha256").update(JSON.stringify({userId,email,shipping,items})).digest("hex");
+      const fingerprint = createHash("sha256").update(JSON.stringify({userId,items})).digest("hex");
       const { data, error } = await db.rpc("place_demo_order", {
         p_checkout_key: key, p_request_fingerprint: fingerprint, p_user_id: userId,
-        p_customer_email: email, p_shipping: shipping, p_items: items
+        p_customer_email: demoEmail, p_shipping: demoShipping, p_items: items
       });
       if (error) {
         if (error.code === "P0001" && error.message === "checkout_key_conflict") {

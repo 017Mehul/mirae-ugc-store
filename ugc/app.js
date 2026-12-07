@@ -12,8 +12,21 @@ const stories=[
 ];
 const heroSlides=[{title:'Confidence\\nLooks Good\\nOn You.',text:'Effortless styles for your everyday moments.',image:'/hero-photo.jpg'},{title:'Everyday\\nElegance.',text:'Timeless pieces designed for effortless styling.',image:'/editorial.jpg'},{title:'Wear Your\\nStory.',text:'Discover pieces that feel like you.',image:'/journal-1.jpg'}];
 const readJSON=(key,fallback)=>{try{const v=JSON.parse(localStorage.getItem(key)||'');return v??fallback}catch{return fallback}};
-const normalizeCart=items=>Array.isArray(items)?items.map(x=>typeof x==='number'?{i:x,size:'M',qty:1}:x).filter(x=>x&&Number.isInteger(x.i)&&x.i>=0&&x.i<products.length&&typeof x.size==='string'&&products[x.i][5].includes(x.size)&&Number.isInteger(x.qty)&&x.qty>0):[];
-const savedCart=readJSON('mirae-cart',[]),savedWish=readJSON('mirae-wish',[]);const state={cart:[],wish:[],filter:'all'};
+const validStoryKeys=new Set(stories.map(story=>story.key));
+const productById=id=>products.find(product=>product[6]===id);
+function normalizeCart(items){
+ const clean=new Map();
+ if(!Array.isArray(items))return [];
+ for(const item of items.slice(0,50)){
+  const p=productById(item?.id);
+  if(!p||typeof item.size!=='string'||!p[5].includes(item.size)||!Number.isInteger(item.qty)||item.qty<1)continue;
+  const key=JSON.stringify([item.id,item.size]), previous=clean.get(key);
+  clean.set(key,{id:item.id,size:item.size,qty:Math.min(20,(previous?.qty||0)+item.qty),
+   storyKey:previous?previous.storyKey:validStoryKeys.has(item.storyKey)?item.storyKey:undefined});
+ }
+ return [...clean.values()];
+}
+const savedWish=readJSON('mirae-wish',[]);const state={cart:[],wish:[],filter:'all'};
 let lastFocus=null;let supabaseClient=null;
 async function getSupabase(){
  if(supabaseClient)return supabaseClient;
@@ -39,7 +52,7 @@ async function loadProducts(){
   if(!Array.isArray(data.products))throw new Error('Invalid catalogue response');
   products=productionProducts(data.products);
   catalogueStatus=products.length?'ready':'empty';
-  state.cart=normalizeCart(savedCart);
+  state.cart=normalizeCart(state.cart.length?state.cart:readJSON('mirae-cart-v2',[]));
   state.wish=Array.isArray(savedWish)?savedWish.filter(i=>Number.isInteger(i)&&i>=0&&i<products.length):[];
   renderProducts();updateCart();
  }catch{
@@ -64,15 +77,21 @@ async function postJSON(url,payload,token){
  return data;
 }
 const asset=n=>{const s=String(n||'');return /^https?:\/\//i.test(s)||s.startsWith('/')?s:`/${s}`};
-function save(){try{localStorage.setItem('mirae-cart',JSON.stringify(state.cart));localStorage.setItem('mirae-wish',JSON.stringify(state.wish))}catch{}}
+function save(){try{localStorage.setItem('mirae-cart-v2',JSON.stringify(state.cart));localStorage.setItem('mirae-wish',JSON.stringify(state.wish))}catch{}}
 function openModal(title,body,ready){lastFocus=document.activeElement;$('#modal-content').innerHTML=`<h2 id="modal-title">${escapeHTML(title)}</h2>${body}`;$('#overlay').hidden=false;document.body.classList.add('modal-open');ready?.();setTimeout(()=>$('#overlay .modal button,#overlay .modal input,#overlay .modal textarea')?.focus(),0)}
 function closeModal(){if($('#overlay').hidden)return;$('#overlay').hidden=true;document.body.classList.remove('modal-open');lastFocus?.focus?.()}
 function renderCategories(){const el=$('#categories');if(!el)return;el.innerHTML=categories.map(([n,img])=>`<div class="category-wrap"><button class="category" data-category="${escapeHTML(n)}" aria-label="Shop ${escapeHTML(n.toLowerCase())}"><img src="${escapeHTML(asset(img))}" alt="${escapeHTML(n)}" loading="lazy"></button><span>${escapeHTML(n)}</span></div>`).join('')}
 function renderProducts(){const el=$('#products');if(!el)return;if(catalogueStatus==='loading'){el.innerHTML='<p class="catalogue-message" role="status">Loading the latest MIRAE collection…</p>';return}if(catalogueStatus==='unavailable'){el.innerHTML='<div class="catalogue-message" role="alert"><h3>Our collection is temporarily unavailable.</h3><p>Please check your connection and try again.</p><button class="primary" data-action="retry-products">TRY AGAIN</button></div>';return}const rows=products.map((p,i)=>({p,i})).filter(x=>state.filter==='all'||x.p[2]===state.filter);el.innerHTML=rows.map(({p,i})=>`<article class="product"><button class="heart" data-wish="${i}" aria-label="${state.wish.includes(i)?'Remove':'Add'} ${escapeHTML(p[0])} ${state.wish.includes(i)?'from':'to'} wishlist">${state.wish.includes(i)?'♥':'♡'}</button><button class="product-image" data-product="${i}" aria-label="View ${escapeHTML(p[0])}"><img src="${escapeHTML(asset(p[3]))}" alt="${escapeHTML(p[0])}" loading="lazy"></button><h3>${escapeHTML(p[0])}</h3><p class="price">${escapeHTML(p[1])}</p><div class="swatches" aria-hidden="true"><i></i><i></i><i></i></div><button class="primary" data-add="${i}">ADD TO BAG</button><button class="text-button" data-product="${i}">VIEW DETAILS</button></article>`).join('')||(catalogueStatus==='empty'?'<p class="catalogue-message">New pieces are coming soon. Please check back shortly.</p>':'<p class="catalogue-message">No pieces in this collection yet.</p>')}
 function cartCount(){return state.cart.reduce((n,x)=>n+x.qty,0)}
-function updateCart(){save();$('#cart-count').textContent=cartCount();$('#cart-items').innerHTML=state.cart.length?state.cart.map((x,line)=>{const p=products[x.i];return`<div class="cart-line"><span><b>${escapeHTML(p[0])}</b><small>Size ${escapeHTML(x.size)} · ${escapeHTML(p[1])}</small><span class="qty"><button data-qty="-1" data-line="${line}" aria-label="Decrease quantity">−</button><b>${x.qty}</b><button data-qty="1" data-line="${line}" aria-label="Increase quantity">+</button></span></span><button data-remove="${line}" aria-label="Remove ${escapeHTML(p[0])}">×</button></div>`}).join(''):'<p>Your bag is empty.</p>';const total=state.cart.reduce((s,x)=>s+Number(products[x.i][1].replace(/[^0-9]/g,''))*x.qty,0);$('#cart-total').textContent=`₹${total.toLocaleString('en-IN')}`}
+function updateCart(){save();$('#cart-count').textContent=cartCount();$('#cart-items').innerHTML=state.cart.length?state.cart.map((x,line)=>{const p=productById(x.id);return`<div class="cart-line"><span><b>${escapeHTML(p[0])}</b><small>Size ${escapeHTML(x.size)} · ${escapeHTML(p[1])}</small><span class="qty"><button data-qty="-1" data-line="${line}" aria-label="Decrease quantity">−</button><b>${x.qty}</b><button data-qty="1" data-line="${line}" aria-label="Increase quantity">+</button></span></span><button data-remove="${line}" aria-label="Remove ${escapeHTML(p[0])}">×</button></div>`}).join(''):'<p>Your bag is empty.</p>';const total=state.cart.reduce((s,x)=>s+Number(productById(x.id)[1].replace(/[^0-9]/g,''))*x.qty,0);$('#cart-total').textContent=`₹${total.toLocaleString('en-IN')}`}
 function showCart(){$('#drawer').classList.add('open');updateCart()}
-function addToCart(i,size='M',storyKey){const existing=state.cart.find(x=>x.i===i&&x.size===size);if(existing)existing.qty++;else state.cart.push({i,size,qty:1,storyKey});showCart()}
+function addToCart(i,size='M',storyKey){
+ const product=products[i];if(!product||!product[5].includes(size))return;
+ const id=product[6], existing=state.cart.find(x=>x.id===id&&x.size===size);
+ if(existing)existing.qty=Math.min(20,existing.qty+1);
+ else if(state.cart.length<50)state.cart.push({id,size,qty:1,storyKey:validStoryKeys.has(storyKey)?storyKey:undefined});
+ showCart();
+}
 function showProduct(i,storyKey=''){const p=products[i];if(!p)return;const slug=p[7]||p[6]||encodeURIComponent(p[0].toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/(^-|-$)/g,''));const sizes=p[5].map(s=>'<option value="'+escapeHTML(s)+'">'+escapeHTML(s)+'</option>').join('');openModal(p[0],'<img class="modal-product-image" src="'+escapeHTML(asset(p[3]))+'" alt="'+escapeHTML(p[0])+'"><p>'+escapeHTML(p[4])+'</p><h3>'+escapeHTML(p[1])+'</h3><p>Category: '+escapeHTML(p[2])+'</p><label for="product-size"><b>Size</b></label><select id="product-size">'+sizes+'</select><button class="primary" data-modal-add="'+i+'" data-story-key="'+escapeHTML(storyKey)+'">ADD TO BAG →</button><p><a class="text-button" href="/product.html?slug='+encodeURIComponent(slug)+'">VIEW FULL PRODUCT PAGE →</a></p>')}
 function showCategories(){const counts=categories.map(([name,img])=>{const count=products.filter(p=>p[2]===name).length;return {name,img,count}});openModal('Shop by Category','<p>Explore every MIRAE collection.</p><div class="modal-category-list">'+counts.map(c=>'<button class="modal-category" data-category="'+escapeHTML(c.name)+'"><img src="'+escapeHTML(asset(c.img))+'" alt=""><span><b>'+escapeHTML(c.name)+'</b><small>'+c.count+' styles</small></span><strong>→</strong></button>').join('')+'</div>')}
 function showWishlist(){openModal('Your Wishlist',state.wish.map(i=>`<p><b>${escapeHTML(products[i][0])}</b> — ${escapeHTML(products[i][1])} <button data-product="${i}">View</button></p>`).join('')||'<p>Your wishlist is waiting for a little love ♡</p>')}
@@ -118,9 +137,9 @@ function showStory(index){
 document.addEventListener('click',e=>{const t=e.target.closest('button,a');if(!t)return;const d=t.dataset,a=d.action;if(d.action||d.filter!==undefined||d.category||d.scroll||d.product!==undefined||d.add!==undefined||d.modalAdd!==undefined||d.wish!==undefined||d.article!==undefined||d.story!==undefined||d.remove!==undefined||d.qty!==undefined)e.preventDefault();
 if(d.story!==undefined){showStory(+d.story);return}
 if(d.add!==undefined){showProduct(+d.add);return}
-if(d.modalAdd!==undefined){addToCart(+d.modalAdd,$('#product-size')?.value||'M',d.storyKey);closeModal();return}
-if(d.remove!==undefined){state.cart.splice(+d.remove,1);updateCart();return}
-if(d.qty!==undefined){const line=+d.line;if(!state.cart[line])return;state.cart[line].qty+=+d.qty;if(state.cart[line].qty<=0)state.cart.splice(line,1);updateCart();return}
+if(d.modalAdd!==undefined){if(checkoutPending)return;addToCart(+d.modalAdd,$('#product-size')?.value||'M',d.storyKey);closeModal();return}
+if(d.remove!==undefined){if(checkoutPending)return;state.cart.splice(+d.remove,1);updateCart();return}
+if(d.qty!==undefined){if(checkoutPending)return;const line=+d.line;if(!state.cart[line])return;state.cart[line].qty=Math.min(20,state.cart[line].qty+Number(d.qty));if(state.cart[line].qty<=0)state.cart.splice(line,1);updateCart();return}
 if(d.product!==undefined){showProduct(+d.product,d.storyKey);return}
 if(d.wish!==undefined){const i=+d.wish;state.wish=state.wish.includes(i)?state.wish.filter(x=>x!==i):[...state.wish,i];renderProducts();save();return}
 if(d.article!==undefined){showJournal(+d.article);return}
@@ -135,23 +154,37 @@ $('#overlay').addEventListener('click',e=>{if(e.target===$('#overlay'))closeModa
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(!$('#overlay').hidden)closeModal();else $('#drawer').classList.remove('open')}});
 let lastCheckoutAttempt;
 let checkoutPending = false;
+let checkoutOpening=false;
 async function startCheckout(){
- const n=cartCount(); if(!n)return;
+ const n=cartCount();if(!n||checkoutPending||checkoutOpening)return;
+ checkoutOpening=true;
  $('#drawer').classList.remove('open');
- openModal('Checkout','<p>'+n+' item(s) in your bag.</p><form id="checkout-form"><input name="email" type="email" required autocomplete="email" placeholder="Email address"><input name="name" required autocomplete="name" placeholder="Full name"><input name="phone" required inputmode="numeric" pattern="[0-9]{10}" autocomplete="tel" placeholder="10-digit phone"><textarea name="address" required autocomplete="street-address" placeholder="Address"></textarea><div class="checkout-row"><input name="city" required autocomplete="address-level2" placeholder="City"><input name="state" required autocomplete="address-level1" placeholder="State"></div><input name="pincode" required inputmode="numeric" pattern="[0-9]{6}" autocomplete="postal-code" placeholder="6-digit PIN"><button class="primary">PLACE DEMO ORDER →</button></form><p id="checkout-message"></p>');
+ try{
+  const cfg=await fetch('/api/config',{cache:'no-store'}).then(r=>r.ok?r.json():null);
+  if(!cfg?.demoCheckoutEnabled){
+   openModal('Demo checkout unavailable','<p>You can view and build a bag. Checkout is switched off in this environment.</p>');
+   return;
+  }
+ }catch{
+  openModal('Demo checkout unavailable','<p>Could not check demo availability. Please try again later.</p>');
+  return;
+ }finally{checkoutOpening=false}
+ openModal('Demo checkout','<p>'+n+' item(s) in your bag. This creates a simulated order only. No payment, shipping, or contact details are requested.</p><form id="checkout-form"><button class="primary" type="submit">PLACE DEMO ORDER →</button></form><p id="checkout-message" role="status" aria-live="polite"></p>');
  $('#checkout-form').addEventListener('submit',async e=>{
-  e.preventDefault();if(checkoutPending)return;checkoutPending=true;const f=e.target,m=$('#checkout-message'),button=f.querySelector('button[type=submit],button:not([type])');if(button)button.disabled=true;m.textContent='Creating your demo order…';
+  e.preventDefault();if(checkoutPending)return;checkoutPending=true;
+  const message=$('#checkout-message'),button=e.target.querySelector('button[type=submit]');
+  if(button)button.disabled=true;
+  if(message)message.textContent='Creating your demo order…';
   try{
    const session=await currentSession();
-   const shipping={name:f.name.value.trim(),phone:f.phone.value.trim(),address:f.address.value.trim(),city:f.city.value.trim(),state:f.state.value.trim(),pincode:f.pincode.value.trim()};
-   const payload={items:state.cart.map(x=>({product_id:products[x.i][6],quantity:x.qty,size:x.size,...(x.storyKey ? {story_key:x.storyKey} : {})})),customer_email:f.email.value.trim(),shipping_address:shipping};
-   const signature=JSON.stringify([session?.user?.id||null,payload]);
+   const items=state.cart.map(({id,qty,size,storyKey})=>({product_id:id,quantity:qty,size,...(storyKey?{story_key:storyKey}:{})}));
+   const signature=JSON.stringify([session?.user?.id||null,items]);
    if(lastCheckoutAttempt?.signature!==signature)lastCheckoutAttempt={signature,key:crypto.randomUUID()};
-   const data=await postJSON('/api/checkout',{...payload,checkout_key:lastCheckoutAttempt.key},session?.access_token);
-   if(!data.orderId)throw new Error('Unable to create the demo order.');
+   const data=await postJSON('/api/checkout',{items,checkout_key:lastCheckoutAttempt.key},session?.access_token);
+   if(data.demo!==true||!data.orderId)throw new Error('Unable to confirm the demo order.');
    lastCheckoutAttempt=null;state.cart=[];save();updateCart();
-   openModal('Order confirmed ♡','<p>This is a portfolio demo checkout — no payment was charged.</p><p>Your MIRAE demo order <b>#'+String(data.localOrderId||data.orderId).slice(0,8)+'</b> has been placed and inventory was reserved.</p><button class="primary" data-action="account">VIEW ORDER HISTORY</button>');
-  }catch(err){m.textContent=err.message}finally{checkoutPending=false;if(button)button.disabled=false}
+   openModal('Demo order confirmed','<p>No money was charged and nothing will be shipped.</p><p>Reference <b>#'+escapeHTML(String(data.localOrderId||data.orderId).slice(0,8))+'</b></p><button class="primary" data-action="account">VIEW ORDER HISTORY</button>');
+  }catch(err){if(message)message.textContent=err.message}finally{checkoutPending=false;if(button)button.disabled=false}
  });
 }
 $('#newsletter').addEventListener('submit',async e=>{e.preventDefault();const email=e.target.elements[0].value;try{await postJSON('/api/newsletter',{email});openModal('You’re on the list ♡','<p>Thank you for subscribing to MIRAE updates.</p>');e.target.reset()}catch(err){openModal('Subscription unavailable',`<p>${escapeHTML(err.message)}</p>`)}});
