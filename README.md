@@ -23,7 +23,7 @@ This is a portfolio/demo commerce experience. **No payments or real shipping.** 
 - Persistent wishlist
 - Supabase email authentication
 - Authenticated order history
-- Newsletter and contact persistence
+- Optional newsletter and contact persistence, disabled by default
 - Server-side product, variant and inventory validation
 - Demo checkout with database-backed inventory reservation
 - SEO metadata, canonical URL, Open Graph/Twitter metadata
@@ -140,7 +140,7 @@ python -m http.server 8000
 For Node checks:
 
 ```bash
-npm install
+npm ci
 npm run check
 ```
 

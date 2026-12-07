@@ -14,3 +14,7 @@
 Set `MIRAE_CHECKOUT_MODE=disabled` and redeploy the application to close checkout without deleting orders or reversing the database migration. Do not drop columns/functions as a routine rollback. Recheck the disabled route and record what changed. Record order clean-up and stock reset separately on the isolated demo database.
 
 A true commerce launch additionally needs a merchant account, a provider-hosted payment flow with verified webhooks/reconciliation and refunds, fulfilment, legal/privacy review, shared rate limits, alerting, and a business owner to approve operating procedures. Nothing on this branch enables those.
+
+## Contact and newsletter privacy
+
+Contact and newsletter collection are off by default, even with Supabase configured. Before storing real submissions, configure the approved database, consent wording and retention process, then explicitly enable `MIRAE_ENABLE_CONTACT` or `MIRAE_ENABLE_NEWSLETTER` as needed. Keep both off in previews.

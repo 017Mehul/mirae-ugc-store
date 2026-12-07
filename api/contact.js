@@ -4,6 +4,8 @@ const { enforceOrigin, enforceRateLimit, requireCsrf } = require("./_lib/securit
 module.exports = async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
   if (!enforceOrigin(req, res)) return;
+  res.setHeader("Cache-Control","no-store");
+  if (process.env.MIRAE_ENABLE_CONTACT !== "true") return res.status(503).json({ error: "Contact form is disabled in this demo. No details were saved." });
   if (!enforceRateLimit(req, res, "api/contact.js", 10, 10 * 60_000)) return;
   if (!requireCsrf(req, res)) return;
   const name = String(req.body?.name || "").trim().slice(0, 120);

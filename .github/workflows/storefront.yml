@@ -17,6 +17,7 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
+      - run: npm ci --ignore-scripts
       - name: Check JavaScript
         run: |
           node --check ugc/app.js
@@ -34,7 +35,7 @@ jobs:
       - name: Run storefront smoke test
         run: node scripts/smoke-test.js
       - name: Run checkout route tests
-        run: node --test tests/checkout.test.js
+        run: node --test tests/*.test.js
   atomic-checkout:
     runs-on: ubuntu-latest
     timeout-minutes: 5
