@@ -23,3 +23,22 @@ begin
   end;
 end;
 $$;
+
+-- Verify the fixture uses the intended database access boundary.
+do $$
+declare
+  client_role text;
+  protected_table text;
+begin
+  assert has_function_privilege('service_role',
+    'public.place_demo_order(uuid,text,uuid,text,jsonb,jsonb)', 'execute');
+  foreach client_role in array ARRAY['anon', 'authenticated'] loop
+    assert not has_function_privilege(client_role,
+      'public.place_demo_order(uuid,text,uuid,text,jsonb,jsonb)', 'execute');
+    foreach protected_table in array ARRAY['orders', 'order_items', 'contact_messages', 'newsletter_subscribers'] loop
+      assert not has_table_privilege(client_role, 'public.' || protected_table, 'select');
+      assert not has_table_privilege(client_role, 'public.' || protected_table, 'insert');
+    end loop;
+  end loop;
+end;
+$$;
