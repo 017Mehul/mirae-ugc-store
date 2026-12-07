@@ -3,3 +3,7 @@
 .catalogue-message{grid-column:1/-1;text-align:center;padding:42px 18px;color:var(--ink);background:rgba(245,213,210,.38);border-radius:5px}.catalogue-message h3{font-family:var(--serif,Georgia,serif);font-size:clamp(20px,3vw,30px);font-weight:400;margin:0 0 10px}.catalogue-message p{margin:0 0 18px;font-size:13px;line-height:1.6}.catalogue-message .primary{margin:0 auto}
 
 .story-products{padding-inline-start:1.25rem;margin-block:1rem}.story-products li{margin-block:.65rem}
+
+html{scroll-padding-top:5rem}
+#shop-the-story img{aspect-ratio:4/3;object-fit:cover}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.drawer,.overlay,.modal{transition:none;animation:none}}

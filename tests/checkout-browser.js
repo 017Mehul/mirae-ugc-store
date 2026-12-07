@@ -21,7 +21,8 @@ const server=http.createServer(async(req,res)=>{
  await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
  const browser=await chromium.launch({headless:true});
  try{
-  const page=await browser.newPage({ viewport: { width:390,height:844 }, isMobile:true, hasTouch:true });
+  const page=await browser.newPage({ viewport: { width:390,height:844 }, isMobile:true, hasTouch:true, reducedMotion:'reduce' });
+  page.setDefaultTimeout(12000);
   let enabled=false, reorder=false;
   const red={id:"070906bc-ee17-4c73-94f6-ff7b30927616",name:"Red fixture",slug:"red",price_inr:500,category:"DRESSES",available_sizes:["M"]};
   const blue={id:"3f0dab68-b1ac-4b3b-a013-a164ff63ee37",name:"Blue fixture",slug:"blue",price_inr:700,category:"TOPS",available_sizes:["M"]};
@@ -36,7 +37,9 @@ const server=http.createServer(async(req,res)=>{
   });
   await page.goto(`http://127.0.0.1:${server.address().port}`,{waitUntil:"domcontentloaded"});
   await page.getByRole("heading",{name:"Red fixture"}).waitFor();
-  await page.getByRole("button",{name:"SHOP LINEN LAYERS"}).click();
+  const storyButton=page.getByRole("button",{name:"SHOP LINEN LAYERS"});
+  await storyButton.scrollIntoViewIfNeeded();
+  await storyButton.click();
   await page.locator("#modal-content").getByRole("button",{name:/Red fixture/}).click();
   await page.locator("[data-modal-add]").click();
   await page.locator("#drawer [data-action=checkout]").click();
