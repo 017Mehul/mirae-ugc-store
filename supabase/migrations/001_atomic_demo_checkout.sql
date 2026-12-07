@@ -1,5 +1,7 @@
 -- Apply after supabase/schema.sql. This migration does not touch existing orders.
 begin;
+alter table public.order_items add column if not exists story_key text
+  check (story_key in ('linen-layers','everyday-staples','neutral-edit'));
 alter table public.orders add column if not exists checkout_key uuid;
 alter table public.orders add column if not exists checkout_fingerprint text;
 create unique index if not exists orders_checkout_key_unique
@@ -44,8 +46,8 @@ begin
 
   -- Lock variants in a stable order for overlapping carts.
   for line in
-    select product_id, size, sum(quantity) as quantity
-    from jsonb_to_recordset(p_items) as x(product_id uuid, size text, quantity integer)
+    select product_id, size, sum(quantity) as quantity, min(story_key) as story_key
+    from jsonb_to_recordset(p_items) as x(product_id uuid, size text, quantity integer, story_key text)
     group by product_id, size order by product_id, size
   loop
     if line.quantity is null or line.quantity not between 1 and 20 then
@@ -58,8 +60,8 @@ begin
       for update of v for share of p;
     if not found or variant.stock < line.quantity then raise exception 'out_of_stock'; end if;
     update public.product_variants set stock = stock - line.quantity::integer where id = variant.id;
-    insert into public.order_items(order_id, product_id, size, quantity, unit_price_inr)
-      values (new_order, line.product_id, line.size, line.quantity::integer, variant.price_inr);
+    insert into public.order_items(order_id, product_id, size, quantity, unit_price_inr, story_key)
+      values (new_order, line.product_id, line.size, line.quantity::integer, variant.price_inr, line.story_key);
     order_total := order_total + variant.price_inr::bigint * line.quantity;
   end loop;
 

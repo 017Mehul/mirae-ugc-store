@@ -5,6 +5,11 @@ const categories=[['DRESSES','cat-dresses.jpg'],['TOPS','cat-tops.jpg'],['CO-ORD
 let products=[];
 let catalogueStatus='loading';
 const articles=[['5 Ways to Style Linen This Summer','Simple styling ideas for breathable, timeless linen pieces.'],['Wardrobe Staples You Need','The versatile essentials that make getting dressed easier.'],['Neutral Tones, Endless Possibilities','Build a calm, coordinated wardrobe with neutral shades.']];
+const stories=[
+ {key:'linen-layers',title:'Linen layers',image:'/journal-1.jpg',alt:'Linen summer styling',categories:['DRESSES','TOPS']},
+ {key:'everyday-staples',title:'Everyday staples',image:'/journal-2.jpg',alt:'Wardrobe staples',categories:['TOPS','JACKETS']},
+ {key:'neutral-edit',title:'The neutral edit',image:'/journal-3.jpg',alt:'Neutral tones and coffee',categories:['CO-ORD SETS','SKIRTS','ACCESSORIES']}
+];
 const heroSlides=[{title:'Confidence\\nLooks Good\\nOn You.',text:'Effortless styles for your everyday moments.',image:'/hero-photo.jpg'},{title:'Everyday\\nElegance.',text:'Timeless pieces designed for effortless styling.',image:'/editorial.jpg'},{title:'Wear Your\\nStory.',text:'Discover pieces that feel like you.',image:'/journal-1.jpg'}];
 const readJSON=(key,fallback)=>{try{const v=JSON.parse(localStorage.getItem(key)||'');return v??fallback}catch{return fallback}};
 const normalizeCart=items=>Array.isArray(items)?items.map(x=>typeof x==='number'?{i:x,size:'M',qty:1}:x).filter(x=>x&&Number.isInteger(x.i)&&x.i>=0&&x.i<products.length&&typeof x.size==='string'&&products[x.i][5].includes(x.size)&&Number.isInteger(x.qty)&&x.qty>0):[];
@@ -67,8 +72,8 @@ function renderProducts(){const el=$('#products');if(!el)return;if(catalogueStat
 function cartCount(){return state.cart.reduce((n,x)=>n+x.qty,0)}
 function updateCart(){save();$('#cart-count').textContent=cartCount();$('#cart-items').innerHTML=state.cart.length?state.cart.map((x,line)=>{const p=products[x.i];return`<div class="cart-line"><span><b>${escapeHTML(p[0])}</b><small>Size ${escapeHTML(x.size)} · ${escapeHTML(p[1])}</small><span class="qty"><button data-qty="-1" data-line="${line}" aria-label="Decrease quantity">−</button><b>${x.qty}</b><button data-qty="1" data-line="${line}" aria-label="Increase quantity">+</button></span></span><button data-remove="${line}" aria-label="Remove ${escapeHTML(p[0])}">×</button></div>`}).join(''):'<p>Your bag is empty.</p>';const total=state.cart.reduce((s,x)=>s+Number(products[x.i][1].replace(/[^0-9]/g,''))*x.qty,0);$('#cart-total').textContent=`₹${total.toLocaleString('en-IN')}`}
 function showCart(){$('#drawer').classList.add('open');updateCart()}
-function addToCart(i,size='M'){const existing=state.cart.find(x=>x.i===i&&x.size===size);if(existing)existing.qty++;else state.cart.push({i,size,qty:1});showCart()}
-function showProduct(i){const p=products[i];const slug=p[7]||p[6]||encodeURIComponent(p[0].toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/(^-|-$)/g,''));const sizes=p[5].map(s=>'<option value="'+escapeHTML(s)+'">'+escapeHTML(s)+'</option>').join('');openModal(p[0],'<img class="modal-product-image" src="'+escapeHTML(asset(p[3]))+'" alt="'+escapeHTML(p[0])+'"><p>'+escapeHTML(p[4])+'</p><h3>'+escapeHTML(p[1])+'</h3><p>Category: '+escapeHTML(p[2])+'</p><label for="product-size"><b>Size</b></label><select id="product-size">'+sizes+'</select><button class="primary" data-modal-add="'+i+'">ADD TO BAG →</button><p><a class="text-button" href="/product.html?slug='+encodeURIComponent(slug)+'">VIEW FULL PRODUCT PAGE →</a></p>')}
+function addToCart(i,size='M',storyKey){const existing=state.cart.find(x=>x.i===i&&x.size===size);if(existing)existing.qty++;else state.cart.push({i,size,qty:1,storyKey});showCart()}
+function showProduct(i,storyKey=''){const p=products[i];if(!p)return;const slug=p[7]||p[6]||encodeURIComponent(p[0].toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/(^-|-$)/g,''));const sizes=p[5].map(s=>'<option value="'+escapeHTML(s)+'">'+escapeHTML(s)+'</option>').join('');openModal(p[0],'<img class="modal-product-image" src="'+escapeHTML(asset(p[3]))+'" alt="'+escapeHTML(p[0])+'"><p>'+escapeHTML(p[4])+'</p><h3>'+escapeHTML(p[1])+'</h3><p>Category: '+escapeHTML(p[2])+'</p><label for="product-size"><b>Size</b></label><select id="product-size">'+sizes+'</select><button class="primary" data-modal-add="'+i+'" data-story-key="'+escapeHTML(storyKey)+'">ADD TO BAG →</button><p><a class="text-button" href="/product.html?slug='+encodeURIComponent(slug)+'">VIEW FULL PRODUCT PAGE →</a></p>')}
 function showCategories(){const counts=categories.map(([name,img])=>{const count=products.filter(p=>p[2]===name).length;return {name,img,count}});openModal('Shop by Category','<p>Explore every MIRAE collection.</p><div class="modal-category-list">'+counts.map(c=>'<button class="modal-category" data-category="'+escapeHTML(c.name)+'"><img src="'+escapeHTML(asset(c.img))+'" alt=""><span><b>'+escapeHTML(c.name)+'</b><small>'+c.count+' styles</small></span><strong>→</strong></button>').join('')+'</div>')}
 function showWishlist(){openModal('Your Wishlist',state.wish.map(i=>`<p><b>${escapeHTML(products[i][0])}</b> — ${escapeHTML(products[i][1])} <button data-product="${i}">View</button></p>`).join('')||'<p>Your wishlist is waiting for a little love ♡</p>')}
 function showSearch(){openModal('Find your style','<p>Search products by name or category.</p><label class="sr-only" for="search-input">Search products</label><input id="search-input" placeholder="Try linen, dresses or tops" autocomplete="off"><div id="search-results"></div>');const input=$('#search-input');const render=()=>{const q=input.value.toLowerCase();$('#search-results').innerHTML=products.map((p,i)=>({p,i})).filter(x=>`${x.p[0]} ${x.p[2]}`.toLowerCase().includes(q)).map(x=>`<p><button class="text-button" data-product="${x.i}">${escapeHTML(x.p[0])} — ${escapeHTML(x.p[1])}</button></p>`).join('')||'<p>No matching styles found.</p>'};input.addEventListener('input',render);render();input.focus()}
@@ -104,12 +109,19 @@ function showJournal(i=null){openModal(i===null?'From the Journal':articles[i][0
 function showContact(){openModal('We’re here to help','<p>Our support team is happy to help.</p><form id="contact-form"><input required autocomplete="name" placeholder="Your name"><input type="email" required autocomplete="email" placeholder="Email address"><textarea required placeholder="How can we help?"></textarea><button class="primary">SEND MESSAGE</button></form><p id="contact-message"></p>');$('#contact-form').addEventListener('submit',async e=>{e.preventDefault();const m=$('#contact-message');m.textContent='Sending…';try{await postJSON('/api/contact',{name:e.target.elements[0].value,email:e.target.elements[1].value,message:e.target.elements[2].value});m.textContent='Thanks! Your message has been sent.';e.target.reset()}catch(err){m.textContent=err.message}})}
 function showMenu(){openModal('MIRAE Menu','<div class="menu-links"><button data-scroll="#new">New Arrivals</button><button data-scroll="#shop">Shop</button><button data-scroll="#collections">Collections</button><button data-scroll="#about">About</button><button data-scroll="#journal">Journal</button></div>')}
 function setHero(i){const s=heroSlides[i];if(!s)return;$('.hero h1').textContent=s.title.replace(/\\n/g,'\n');$('.hero-copy>p:not(.eyebrow)').textContent=s.text;$('.hero-image img').src=s.image;$$('[data-hero]').forEach((b,n)=>b.classList.toggle('active',n===i))}
-document.addEventListener('click',e=>{const t=e.target.closest('button,a');if(!t)return;const d=t.dataset,a=d.action;if(d.action||d.filter!==undefined||d.category||d.scroll||d.product!==undefined||d.add!==undefined||d.modalAdd!==undefined||d.wish!==undefined||d.article!==undefined||d.remove!==undefined||d.qty!==undefined)e.preventDefault();
+function showStory(index){
+ const story=stories[index];if(!story)return;
+ const choices=products.map((product,i)=>({product,i})).filter(({product})=>story.categories.includes(product[2])).slice(0,4);
+ const list=choices.map(({product,i})=>'<li><button class="text-button" data-product="'+i+'" data-story-key="'+story.key+'">'+escapeHTML(product[0])+' · '+escapeHTML(product[1])+' →</button></li>').join('');
+ openModal(story.title,'<img class="modal-product-image" src="'+story.image+'" alt="'+story.alt+'"><h3>Shop the edit</h3>'+(list?'<ul class="story-products">'+list+'</ul>':'<p>No pieces are available for this story right now. Check the catalogue for the latest collection.</p>'));
+}
+document.addEventListener('click',e=>{const t=e.target.closest('button,a');if(!t)return;const d=t.dataset,a=d.action;if(d.action||d.filter!==undefined||d.category||d.scroll||d.product!==undefined||d.add!==undefined||d.modalAdd!==undefined||d.wish!==undefined||d.article!==undefined||d.story!==undefined||d.remove!==undefined||d.qty!==undefined)e.preventDefault();
+if(d.story!==undefined){showStory(+d.story);return}
 if(d.add!==undefined){showProduct(+d.add);return}
-if(d.modalAdd!==undefined){addToCart(+d.modalAdd,$('#product-size')?.value||'M');closeModal();return}
+if(d.modalAdd!==undefined){addToCart(+d.modalAdd,$('#product-size')?.value||'M',d.storyKey);closeModal();return}
 if(d.remove!==undefined){state.cart.splice(+d.remove,1);updateCart();return}
 if(d.qty!==undefined){const line=+d.line;if(!state.cart[line])return;state.cart[line].qty+=+d.qty;if(state.cart[line].qty<=0)state.cart.splice(line,1);updateCart();return}
-if(d.product!==undefined){showProduct(+d.product);return}
+if(d.product!==undefined){showProduct(+d.product,d.storyKey);return}
 if(d.wish!==undefined){const i=+d.wish;state.wish=state.wish.includes(i)?state.wish.filter(x=>x!==i):[...state.wish,i];renderProducts();save();return}
 if(d.article!==undefined){showJournal(+d.article);return}
 if(d.category){state.filter=d.category;renderProducts();closeModal();$('#new').scrollIntoView({behavior:'smooth'});return}
@@ -132,7 +144,7 @@ async function startCheckout(){
   try{
    const session=await currentSession();
    const shipping={name:f.name.value.trim(),phone:f.phone.value.trim(),address:f.address.value.trim(),city:f.city.value.trim(),state:f.state.value.trim(),pincode:f.pincode.value.trim()};
-   const payload={items:state.cart.map(x=>({product_id:products[x.i][6],quantity:x.qty,size:x.size})),customer_email:f.email.value.trim(),shipping_address:shipping};
+   const payload={items:state.cart.map(x=>({product_id:products[x.i][6],quantity:x.qty,size:x.size,...(x.storyKey ? {story_key:x.storyKey} : {})})),customer_email:f.email.value.trim(),shipping_address:shipping};
    const signature=JSON.stringify([session?.user?.id||null,payload]);
    if(lastCheckoutAttempt?.signature!==signature)lastCheckoutAttempt={signature,key:crypto.randomUUID()};
    const data=await postJSON('/api/checkout',{...payload,checkout_key:lastCheckoutAttempt.key},session?.access_token);

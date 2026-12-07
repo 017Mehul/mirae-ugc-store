@@ -2,6 +2,8 @@ const { createHash } = require("node:crypto");
 const { enforceOrigin, enforceRateLimit, requireCsrf } = require("./_lib/security");
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const stories = new Set(["linen-layers", "everyday-staples", "neutral-edit"]);
+
 function normalizeCart(raw) {
   if (!Array.isArray(raw) || raw.length < 1 || raw.length > 50) return null;
   const found = new Map();
@@ -11,9 +13,12 @@ function normalizeCart(raw) {
         !Number.isInteger(line.quantity) || line.quantity < 1 || line.quantity > 20) return null;
     const product_id = line.product_id.toLowerCase(), size = line.size.trim();
     const key = JSON.stringify([product_id, size]);
-    const quantity = (found.get(key)?.quantity || 0) + line.quantity;
+    const previous = found.get(key);
+    const quantity = (previous?.quantity || 0) + line.quantity;
     if (quantity > 20) return null;
-    found.set(key, { product_id, size, quantity });
+    if (line.story_key != null && !stories.has(line.story_key)) return null;
+    const story = previous && previous.story_key !== line.story_key ? null : line.story_key;
+    found.set(key, { product_id, size, quantity, ...(story ? { story_key: story } : {}) });
   }
   return [...found.keys()].sort().map(key => found.get(key));
 }

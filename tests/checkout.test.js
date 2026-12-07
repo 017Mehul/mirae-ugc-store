@@ -44,3 +44,9 @@ test("does not silently downgrade authenticated orders to guest or bypass MFA",a
   const bad=setup();assert.equal((await bad.submit(body,{authorization:"Bearer invalid"})).code,401);assert.equal(bad.calls.length,0);
   const mfa=setup({user:{id:"user"},mustMfa:true});assert.equal((await mfa.submit(body,{authorization:"Bearer token"})).code,403);assert.equal(mfa.calls.length,0);
 });
+test("accepts only known editorial attribution tags",async()=>{
+  const s=setup();const r=await s.submit({...body,items:[{...item,story_key:"linen-layers"}]});
+  assert.equal(r.code,200);assert.equal(s.calls[0][1].p_items[0].story_key,"linen-layers");
+  assert.equal((await s.submit({...body,items:[{...item,story_key:"unknown"}]})).code,400);
+  assert.equal(s.calls.length,1);
+});
